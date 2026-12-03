@@ -1,3 +1,5 @@
+const { isPathInside } = require('../utils/safePath');
+const { isAllowedRemoteImageUrl } = require('../utils/remoteImageUrl');
 const path = require('path');
 const fs = require('fs');
 const uploadDir =
@@ -15,10 +17,6 @@ const VIDEO_PLACEHOLDER_SVG = `
     </text>
 </svg>
 `.trim();
-
-const checkFileExists = (filePath) => {
-    return fs.existsSync(filePath);
-};
 
 const getFetchHeaders = (accept) => ({
     Accept: accept,
@@ -55,20 +53,51 @@ const sendImage = (res, contentType, imageBuffer) => {
     return res.status(200).send(imageBuffer);
 };
 
+const MAX_REMOTE_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_REMOTE_IMAGE_TYPES = new Set([
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/gif',
+    'image/avif',
+]);
+
 const proxyRemoteImage = async (imageUrl, res, cacheKey = null) => {
+    if (!isAllowedRemoteImageUrl(imageUrl)) {
+        return sendVideoPlaceholder(res);
+    }
+
     const response = await fetch(imageUrl, {
-        headers: getFetchHeaders(
-            'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-        ),
+        redirect: 'manual',
+        headers: getFetchHeaders('image/avif,image/webp,image/jpeg,image/png,image/gif'),
         signal: AbortSignal.timeout(8000),
     });
+
+    if (response.status >= 300 && response.status < 400) {
+        return sendVideoPlaceholder(res);
+    }
 
     if (!response.ok) {
         return sendVideoPlaceholder(res);
     }
 
-    const contentType = response.headers.get('content-type') || 'image/webp';
+    const contentType = (response.headers.get('content-type') || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+    if (!ALLOWED_REMOTE_IMAGE_TYPES.has(contentType)) {
+        return sendVideoPlaceholder(res);
+    }
+
+    const advertisedLength = Number(response.headers.get('content-length'));
+    if (Number.isFinite(advertisedLength) && advertisedLength > MAX_REMOTE_IMAGE_BYTES) {
+        return sendVideoPlaceholder(res);
+    }
+
     const imageBuffer = Buffer.from(await response.arrayBuffer());
+    if (imageBuffer.length > MAX_REMOTE_IMAGE_BYTES) {
+        return sendVideoPlaceholder(res);
+    }
 
     if (cacheKey) {
         rememberVkThumbnail(cacheKey, contentType, imageBuffer);
@@ -292,24 +321,21 @@ exports.getVkThumbnail = async (req, res) => {
 
 exports.getMediaFile = (req, res) => {
     const { type, filename } = req.params;
-
-    if (!filename) {
-        return res.status(400).json({ error: 'Имя файла не указано' });
-    }
-
     const allowedTypes = ['images', 'videos'];
-    if (!allowedTypes.includes(type)) {
-        return res.status(400).json({ error: 'Недопустимый тип файла' });
+
+    if (!allowedTypes.includes(type) || !filename || filename !== path.basename(filename)) {
+        return res.status(400).json({ error: 'Недопустимый файл' });
     }
 
-    const filePath = path.resolve(uploadDir, type, filename);
+    const typeRoot = path.resolve(uploadDir, type);
+    const filePath = path.resolve(typeRoot, filename);
 
-    if (!checkFileExists(filePath)) {
+    if (!isPathInside(typeRoot, filePath) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
         return res.status(404).json({ error: 'Файл не найден' });
     }
 
     res.sendFile(filePath, (err) => {
-        if (err) {
+        if (err && !res.headersSent) {
             res.status(500).json({ error: 'Ошибка при отправке файла' });
         }
     });

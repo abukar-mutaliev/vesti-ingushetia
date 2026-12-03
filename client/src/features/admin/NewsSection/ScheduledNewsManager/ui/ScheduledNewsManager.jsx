@@ -25,6 +25,7 @@ import { FaClock, FaTrash, FaEye, FaPlay, FaExclamationCircle, FaCalendarCheck }
 import { FaCalendarAlt, FaChartBar } from 'react-icons/fa';
 import styles from './ScheduledNewsManager.module.scss';
 import {MoscowTimeUtils} from "@shared/lib/TimeUtils/timeUtils.js";
+import DOMPurify from 'dompurify';
 
 export const ScheduledNewsManager = ({ isAdmin = false }) => {
     const dispatch = useDispatch();
@@ -344,7 +345,7 @@ export const ScheduledNewsManager = ({ isAdmin = false }) => {
                             <div 
                                 className={styles.previewContent}
                                 dangerouslySetInnerHTML={{ 
-                                    __html: selectedNews.content || 'Содержание отсутствует' 
+                                    __html: DOMPurify.sanitize(selectedNews.content || 'Содержание отсутствует')
                                 }} 
                             />
                         </div>

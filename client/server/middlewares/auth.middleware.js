@@ -1,8 +1,11 @@
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
 
-const JWT_SECRET =
-    process.env.SECRET_KEY || '0JpukvY6rMbWeubD1vUT3yVWpS4+8mFYCvCmvL9BZPA=';
+const JWT_SECRET = process.env.SECRET_KEY;
+
+if (!JWT_SECRET) {
+    throw new Error('SECRET_KEY is required');
+}
 
 const authenticate = (requireAdmin = false) => {
     return async (req, res, next) => {

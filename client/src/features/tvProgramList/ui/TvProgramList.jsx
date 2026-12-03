@@ -7,6 +7,7 @@ import {
 } from '@entities/tvProgram/model/tvProgramSelectors';
 import styles from './TvProgramList.module.scss';
 import { Loader } from '@shared/ui/Loader/index.js';
+import DOMPurify from 'dompurify';
 
 const formatDate = (value) => {
     if (!value) return null;
@@ -120,7 +121,8 @@ const parseSchedule = (html) => {
     return { intro, days };
 };
 
-const formatProgramHtml = (text = '') => text.replace(/\n/g, '<br>');
+const formatProgramHtml = (text = '') =>
+    DOMPurify.sanitize(String(text).replace(/\n/g, '<br>'));
 
 const ProgramSchedule = ({ html }) => {
     const schedule = parseSchedule(html);

@@ -2,7 +2,20 @@ const bcrypt = require('bcrypt');
 const { Sequelize, DataTypes } = require('sequelize');
 require('dotenv').config();
 
-// Настройка подключения к БД
+const adminEmail = process.env.ADMIN_EMAIL;
+const adminPassword = process.env.ADMIN_PASSWORD;
+const adminUsername = process.env.ADMIN_USERNAME || 'admin';
+
+if (!process.env.DB_NAME || !process.env.DB_USER || !process.env.DB_PASSWORD) {
+    console.error('Задайте DB_NAME, DB_USER и DB_PASSWORD в окружении.');
+    process.exit(1);
+}
+
+if (!adminEmail || !adminPassword || adminPassword.length < 12) {
+    console.error('Задайте ADMIN_EMAIL и ADMIN_PASSWORD. Пароль должен быть не короче 12 символов.');
+    process.exit(1);
+}
+
 const sequelize = new Sequelize({
     dialect: 'postgres',
     host: process.env.DB_HOST || 'localhost',
@@ -25,67 +38,33 @@ const User = sequelize.define('User', {
 
 async function setupAdmin() {
     try {
-        console.log('🔄 Подключение к базе данных...');
-
-        // Проверяем подключение
         await sequelize.authenticate();
-        console.log('✅ Подключение успешно!');
-
-        // Синхронизируем модель (на случай, если таблица не существует)
         await User.sync();
-        console.log('📋 Модель синхронизирована');
 
-        // Проверяем, существует ли уже админ
-        const existingAdmin = await User.findOne({
-            where: { email: 'admin@example.com' }
-        });
-
+        const existingAdmin = await User.findOne({ where: { email: adminEmail } });
         if (existingAdmin) {
-            console.log('ℹ️ Администратор уже существует:');
-            console.log(`   👤 Пользователь: ${existingAdmin.username}`);
-            console.log(`   📧 Email: ${existingAdmin.email}`);
-            console.log(`   🔑 Пароль: admin123 (если не был изменен)`);
+            if (!existingAdmin.isAdmin) {
+                await existingAdmin.update({ isAdmin: true });
+            }
+            console.log(`Администратор уже есть: ${existingAdmin.email}`);
             return;
         }
 
-        // Создаем админа
-        console.log('👤 Создание администратора...');
-        const hashedPassword = await bcrypt.hash('admin123', 10);
-
+        const hashedPassword = await bcrypt.hash(adminPassword, 12);
         const admin = await User.create({
-            username: 'admin',
-            email: 'admin@example.com',
+            username: adminUsername,
+            email: adminEmail,
             password: hashedPassword,
             isAdmin: true,
         });
 
-        console.log('✅ Администратор успешно создан!');
-        console.log(`   👤 Пользователь: ${admin.username}`);
-        console.log(`   📧 Email: ${admin.email}`);
-        console.log(`   🔑 Пароль: admin123`);
-
+        console.log(`Администратор создан: ${admin.email}`);
     } catch (error) {
-        console.error('❌ Ошибка:', error.message);
-
-        if (error.message.includes('connect') || error.message.includes('ECONNREFUSED')) {
-            console.log('\n💡 Возможные решения:');
-            console.log('1. Убедитесь, что PostgreSQL сервер запущен');
-            console.log('2. Проверьте настройки подключения в файле .env');
-            console.log('3. Создайте файл .env в корне проекта:');
-            console.log('');
-            console.log('   DB_HOST=localhost');
-            console.log('   DB_PORT=5432');
-            console.log('   DB_USER=ваш_пользователь_postgres');
-            console.log('   DB_PASSWORD=ваш_пароль_postgres');
-            console.log('   DB_NAME=vesti_ingushetia');
-            console.log('');
-        }
+        console.error('Не удалось создать администратора:', error.message);
+        process.exitCode = 1;
     } finally {
         await sequelize.close();
     }
 }
 
 setupAdmin();
-
-
-

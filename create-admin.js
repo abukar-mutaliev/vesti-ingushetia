@@ -1,14 +1,28 @@
 const bcrypt = require('bcrypt');
 const { Sequelize, DataTypes } = require('sequelize');
+require('dotenv').config();
 
-// Настройки подключения из вашего .env файла
+const adminEmail = process.env.ADMIN_EMAIL;
+const adminPassword = process.env.ADMIN_PASSWORD;
+const adminUsername = process.env.ADMIN_USERNAME || 'admin';
+
+if (!process.env.DB_NAME || !process.env.DB_USER || !process.env.DB_PASSWORD) {
+    console.error('Задайте DB_NAME, DB_USER и DB_PASSWORD в окружении.');
+    process.exit(1);
+}
+
+if (!adminEmail || !adminPassword || adminPassword.length < 12) {
+    console.error('Задайте ADMIN_EMAIL и ADMIN_PASSWORD. Пароль должен быть не короче 12 символов.');
+    process.exit(1);
+}
+
 const sequelize = new Sequelize({
     dialect: 'postgres',
-    host: 'localhost',
-    port: 5432,
-    database: 'vesti',
-    username: 'postgres',
-    password: 'bmw',
+    host: process.env.DB_HOST || 'localhost',
+    port: process.env.DB_PORT || 5432,
+    database: process.env.DB_NAME,
+    username: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
     logging: false,
 });
 
@@ -24,80 +38,33 @@ const User = sequelize.define('User', {
 
 async function createAdmin() {
     try {
-        console.log('🔄 Подключение к базе данных PostgreSQL...');
-
-        // Проверяем подключение
         await sequelize.authenticate();
-        console.log('✅ Подключение к базе данных успешно!');
-
-        // Синхронизируем модель
         await User.sync();
-        console.log('📋 Модель пользователей синхронизирована');
 
-        // Проверяем, существует ли уже админ
-        const existingAdmin = await User.findOne({
-            where: { email: 'admin@example.com' }
-        });
-
+        const existingAdmin = await User.findOne({ where: { email: adminEmail } });
         if (existingAdmin) {
-            console.log('ℹ️ Администратор уже существует!');
-            console.log(`   👤 Пользователь: ${existingAdmin.username}`);
-            console.log(`   📧 Email: ${existingAdmin.email}`);
-            console.log(`   🔑 Пароль: admin123 (если не был изменен)`);
-            console.log(`   👑 Админ: ${existingAdmin.isAdmin ? 'Да' : 'Нет'}`);
+            if (!existingAdmin.isAdmin) {
+                await existingAdmin.update({ isAdmin: true });
+            }
+            console.log(`Администратор уже есть: ${existingAdmin.email}`);
             return;
         }
 
-        // Создаем админа
-        console.log('👤 Создание администратора...');
-        const hashedPassword = await bcrypt.hash('admin123', 10);
-
+        const hashedPassword = await bcrypt.hash(adminPassword, 12);
         const admin = await User.create({
-            username: 'admin',
-            email: 'admin@example.com',
+            username: adminUsername,
+            email: adminEmail,
             password: hashedPassword,
             isAdmin: true,
         });
 
-        console.log('✅ Администратор успешно создан!');
-        console.log(`   👤 Пользователь: ${admin.username}`);
-        console.log(`   📧 Email: ${admin.email}`);
-        console.log(`   🔑 Пароль: admin123`);
-        console.log(`   👑 Админ: ${admin.isAdmin ? 'Да' : 'Нет'}`);
-        console.log(`   🆔 ID: ${admin.id}`);
-
-        console.log('\n🎉 Теперь вы можете войти в админ панель!');
-        console.log('   📧 Email: admin@example.com');
-        console.log('   🔑 Пароль: admin123');
-
+        console.log(`Администратор создан: ${admin.email}`);
     } catch (error) {
-        console.error('❌ Ошибка:', error.message);
-
-        if (error.message.includes('connect') || error.message.includes('ECONNREFUSED')) {
-            console.log('\n💡 Возможные причины ошибки подключения:');
-            console.log('1. PostgreSQL сервер не запущен');
-            console.log('   ▶️  Запустите: sudo systemctl start postgresql (Linux)');
-            console.log('   ▶️  Или через Services (Windows)');
-            console.log('');
-            console.log('2. База данных "vesti" не существует');
-            console.log('   ▶️  Создайте БД: createdb vesti');
-            console.log('');
-            console.log('3. Неверные учетные данные');
-            console.log('   ▶️  Проверьте логин/пароль от PostgreSQL');
-            console.log('');
-        } else if (error.message.includes('relation "users" does not exist')) {
-            console.log('\n💡 Таблица пользователей не существует');
-            console.log('   ▶️  Запустите сервер Node.js первый раз для создания таблиц');
-            console.log('   ▶️  Команда: cd client && npm start');
-            console.log('');
-        }
+        console.error('Не удалось создать администратора:', error.message);
+        process.exitCode = 1;
     } finally {
         await sequelize.close();
-        console.log('\n🔌 Подключение закрыто');
     }
 }
 
 createAdmin();
-
-
-

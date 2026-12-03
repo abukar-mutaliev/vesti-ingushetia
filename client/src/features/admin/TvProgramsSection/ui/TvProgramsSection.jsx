@@ -7,6 +7,7 @@ import {
 import { selectAllTvPrograms } from '@entities/tvProgram/model/tvProgramSelectors';
 import styles from './tvProgramsSection.module.scss';
 import { ConfirmDeleteModal } from '@shared/ui/ConfirmDeleteModal';
+import DOMPurify from 'dompurify';
 
 export const TvProgramsSection = ({ onEditTvProgram, onAddTvProgram }) => {
     const dispatch = useDispatch();
@@ -41,7 +42,7 @@ export const TvProgramsSection = ({ onEditTvProgram, onAddTvProgram }) => {
 
     const getShortText = (text) => {
         const sentences = text.split('.').slice(0, 5).join('. ') + '.';
-        return sentences;
+        return DOMPurify.sanitize(sentences);
     };
 
     return (

@@ -73,7 +73,6 @@ export const refreshToken = createAsyncThunk(
         try {
             const response = await authApi.refreshTokenApi();
             return {
-                accessToken: response.data.accessToken,
                 user: response.data.user,
                 isAdmin: response.data.user.isAdmin,
             };

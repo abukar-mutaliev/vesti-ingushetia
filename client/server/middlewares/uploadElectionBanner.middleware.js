@@ -48,7 +48,9 @@ const bannerFileFilter = (req, file, cb) => {
     }
 };
 
-const uploadBannerMiddleware = multer({
+const { verifyUploadedFile } = require('../utils/fileSignature');
+
+const uploadBannerFile = multer({
     storage: bannerStorage,
     limits: { fileSize: maxImageSize },
     fileFilter: bannerFileFilter,
@@ -65,7 +67,21 @@ const handleMulterErrors = (err, req, res, next) => {
     next();
 };
 
+const uploadBanner = (req, res, next) => {
+    uploadBannerFile(req, res, (err) => {
+        if (err) {
+            return handleMulterErrors(err, req, res, next);
+        }
+        if (req.file && !verifyUploadedFile(req.file, 'image')) {
+            return res.status(400).json({
+                error: 'Содержимое файла не является изображением JPEG или PNG',
+            });
+        }
+        return next();
+    });
+};
+
 module.exports = {
-    uploadBanner: uploadBannerMiddleware,
+    uploadBanner,
     handleMulterErrors,
 };

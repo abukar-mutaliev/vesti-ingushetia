@@ -13,7 +13,8 @@ const router = require('./routes/index');
 const cors = require('cors');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
-const csurf = require('csurf');
+const { authenticateAdmin } = require('./middlewares/auth.middleware');
+const { isPathInside } = require('./utils/safePath');
 require('./middlewares/cronJobs');
 const botHandler = require('./middlewares/botHandler.middleware');
 const fs = require('fs');
@@ -110,60 +111,73 @@ app.use((req, res, next) => {
     next();
 });
 
-// Добавляем заголовки для поддержки iframe
 app.use((req, res, next) => {
-    res.setHeader('X-Frame-Options', 'ALLOWALL');
-    res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
 });
 
-app.use(express.json());
+const SENSITIVE_RESPONSE_KEYS = new Set([
+    'password',
+    'passwordHash',
+    'resetToken',
+    'refreshToken',
+]);
+
+const stripSensitiveFields = (value, seen = new WeakSet()) => {
+    if (!value || typeof value !== 'object') {
+        return value;
+    }
+    if (seen.has(value) || Buffer.isBuffer(value) || value instanceof Date) {
+        return value;
+    }
+    seen.add(value);
+
+    if (typeof value.toJSON === 'function' && !Array.isArray(value)) {
+        const plain = value.toJSON();
+        if (plain !== value) {
+            return stripSensitiveFields(plain, seen);
+        }
+    }
+
+    if (Array.isArray(value)) {
+        return value.map((item) => stripSensitiveFields(item, seen));
+    }
+    const output = {};
+    for (const [key, nested] of Object.entries(value)) {
+        if (SENSITIVE_RESPONSE_KEYS.has(key)) {
+            continue;
+        }
+        output[key] = stripSensitiveFields(nested, seen);
+    }
+    return output;
+};
+
+app.use((req, res, next) => {
+    const originalJson = res.json.bind(res);
+    res.json = (body) => originalJson(stripSensitiveFields(body));
+    next();
+});
+
+app.use(express.json({ limit: '5mb' }));
 app.use(cookieParser());
 
 const corsOptions = {
     origin: function (origin, callback) {
-        // Разрешенные домены для интеграций
-        const integrationDomains = [
-            'https://ya.ru',
-            'https://yandex.ru',
-            'https://docs.google.com',
-            'https://www.google.com',
-            'https://rutube.ru',
-            'https://player.smotrim.ru',
-            'https://embed.smotrim.ru'
-        ];
-
-        if (process.env.NODE_ENV === 'development') {
-            const allowedDev = [
+        const allowed = process.env.NODE_ENV === 'development'
+            ? [
                 'https://localhost:5173',
                 'http://localhost:5173',
                 'https://127.0.0.1:5173',
                 'http://127.0.0.1:5173',
                 ...allowedOrigins,
-                ...integrationDomains
-            ];
-            if (!origin || allowedDev.includes(origin)) {
-                callback(null, true);
-            } else {
-                console.warn(`🚫 CORS заблокирован для: ${origin}`);
-                callback(new Error('Blocked by CORS'));
-            }
-        } else {
-            // В продакшене более строгие правила
-            const allowedProd = [
-                ...allowedOrigins,
-                ...integrationDomains
-            ];
+            ]
+            : allowedOrigins;
 
-            if (!origin || allowedProd.includes(origin)) {
-                callback(null, true);
-            } else {
-                console.warn(`🚫 CORS заблокирован для: ${origin}`);
-                // В продакшене возвращаем ошибку вместо блокировки
-                callback(new Error('CORS policy violation'));
-            }
+        if (!origin || allowed.includes(origin)) {
+            callback(null, true);
+        } else {
+            console.warn(`🚫 CORS заблокирован для: ${origin}`);
+            callback(new Error('CORS policy violation'));
         }
     },
     methods: ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE'],
@@ -209,6 +223,7 @@ app.use(
                 fontSrc: ["'self'", 'https://ingushetiatv.ru', 'https://yastatic.net', 'data:', process.env.BASE_URL, ...videoEmbedSources],
                 childSrc: ["'self'", 'blob:', process.env.BASE_URL, ...videoEmbedSources],
                 frameSrc: ["'self'", 'blob:', process.env.BASE_URL, ...videoEmbedSources],
+                frameAncestors: ["'self'"],
                 objectSrc: ["'none'"],
             },
         },
@@ -232,21 +247,16 @@ const limiter = rateLimit({
             retryAfter: Math.ceil(limiter.windowMs / 1000),
         });
     },
-    skip: (req, res) => {
-        return isBot(req) ||
-            req.path === '/api/users/csrf-token' ||
-            req.path.includes('/rss') ||
-            req.path === '/robots.txt' ||
-            req.path === '/sitemap.xml' ||
-            req.path.startsWith('/uploads/') ||
-            req.path.includes('.js') ||
-            req.path.includes('.css') ||
-            req.path.includes('.png') ||
-            req.path.includes('.jpg') ||
-            req.path.includes('.jpeg') ||
-            req.path.includes('.gif') ||
-            req.path.includes('.webp') ||
-            req.path.includes('/favicon.ico');
+    skip: (req) => {
+        const requestPath = req.path;
+        return isYandexBotIP(getClientIP(req)) ||
+            requestPath.startsWith('/uploads/') ||
+            requestPath.startsWith('/assets/') ||
+            requestPath.startsWith('/api/rss') ||
+            requestPath === '/rss' ||
+            requestPath === '/robots.txt' ||
+            requestPath === '/sitemap.xml' ||
+            requestPath === '/favicon.ico';
     },
 });
 app.use(limiter);
@@ -258,31 +268,25 @@ app.use('/rss', (req, res) => {
 
 app.use(express.static(publicDir));
 
-const logStaticFileRequests = (req, res, next) => {
-    if (req.url.startsWith('/uploads/')) {
-        const requestedFile = path.resolve(__dirname, '..', req.url);
-
-        if (!fs.existsSync(requestedFile)) {
-            const alternatives = [
-                path.resolve(uploadDir, req.url.replace('/uploads/', '')),
-                path.resolve(__dirname, '../uploads', req.url.replace('/uploads/', '')),
-                path.resolve(__dirname, '../../uploads', req.url.replace('/uploads/', '')),
-            ];
-
-            for (const alt of alternatives) {
-                if (fs.existsSync(alt) && !res.headersSent) {
-                    return res.sendFile(alt);
-                }
-            }
-            
-            // Логируем только если файл не найден
-            logger.warn(`Файл не найден: ${req.url}`);
-        }
+app.use((req, res, next) => {
+    if (!req.path.startsWith('/uploads/')) {
+        return next();
     }
-    next();
-};
 
-app.use(logStaticFileRequests);
+    let relativePath;
+    try {
+        relativePath = decodeURIComponent(req.path.slice('/uploads/'.length));
+    } catch (error) {
+        return res.status(400).send('Недопустимый путь');
+    }
+
+    const candidate = path.resolve(uploadDir, relativePath);
+    if (!isPathInside(uploadDir, candidate)) {
+        return res.status(400).send('Недопустимый путь');
+    }
+
+    next();
+});
 
 // НАСТРОЙКА СТАТИЧЕСКИХ ФАЙЛОВ
 app.use('/uploads/images', express.static(imagesDir, {
@@ -328,7 +332,10 @@ app.use('/uploads/avatars', express.static(avatarDir, {
 
 // Папка temp для отложенных новостей (scheduled-* файлы)
 const tempDir = path.join(__dirname, 'temp');
-app.use('/uploads/temp', express.static(tempDir, {
+app.use('/uploads/temp', authenticateAdmin, express.static(tempDir, {
+    dotfiles: 'deny',
+    index: false,
+    redirect: false,
     setHeaders: (res, filePath, stat) => {
         res.setHeader('Cache-Control', 'public, max-age=3600');
         res.setHeader('Access-Control-Allow-Origin', '*');
@@ -343,84 +350,6 @@ app.use('/uploads', express.static(uploadDir, {
         res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     },
 }));
-
-app.get('/api/check-file/:filename', (req, res) => {
-    const filename = req.params.filename;
-    const filePath = path.join(imagesDir, filename);
-
-    console.log(`🔍 Проверка файла: ${filename}`);
-    console.log(`   Полный путь: ${filePath}`);
-    console.log(`   Существует: ${fs.existsSync(filePath)}`);
-
-    if (fs.existsSync(filePath)) {
-        const stats = fs.statSync(filePath);
-        res.json({
-            exists: true,
-            size: stats.size,
-            modified: stats.mtime,
-            path: filePath,
-            url: `/uploads/images/${filename}`,
-            fullUrl: `${req.protocol}://${req.get('host')}/uploads/images/${filename}`
-        });
-    } else {
-        res.status(404).json({
-            exists: false,
-            path: filePath,
-            message: 'Файл не найден'
-        });
-    }
-});
-
-app.get('/api/list-uploads', (req, res) => {
-    try {
-        if (!fs.existsSync(imagesDir)) {
-            return res.json({
-                error: 'Папка uploads/images не существует',
-                directory: imagesDir
-            });
-        }
-
-        const files = fs.readdirSync(imagesDir);
-        const fileDetails = files.map(filename => {
-            const filePath = path.join(imagesDir, filename);
-            const stats = fs.statSync(filePath);
-            return {
-                filename,
-                size: stats.size,
-                modified: stats.mtime,
-                url: `/uploads/images/${filename}`,
-                fullUrl: `${req.protocol}://${req.get('host')}/uploads/images/${filename}`
-            };
-        }).slice(0, 50);
-
-        res.json({
-            directory: imagesDir,
-            totalFiles: files.length,
-            files: fileDetails
-        });
-    } catch (error) {
-        res.status(500).json({
-            error: error.message,
-            directory: imagesDir
-        });
-    }
-});
-
-app.use((req, res, next) => {
-    if (isBot(req) || req.path.includes('/rss') || req.path === '/robots.txt' ||
-        req.path === '/sitemap.xml' || req.path.startsWith('/uploads/')) {
-        return next();
-    }
-
-    csurf({
-        cookie: {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'Strict',
-            name: 'csrf-token',
-        },
-    })(req, res, next);
-});
 
 app.get('/robots.txt', (req, res) => {
     const domain = process.env.NODE_ENV === 'production' ? 'ingushetiatv.ru' : req.get('host');
@@ -515,128 +444,7 @@ app.get('/api/server-time', (req, res) => {
     });
 });
 
-// Простой тестовый маршрут
-app.get('/test', (req, res) => {
-    res.json({
-        message: 'Тестовый маршрут работает!',
-        timestamp: new Date().toISOString(),
-        url: req.url,
-        method: req.method
-    });
-});
-
-// Тестовая страница для проверки iframe
-app.get('/test-iframe', (req, res) => {
-    console.log('=== ЗАПРОС К /test-iframe ===');
-    console.log('Headers:', JSON.stringify(req.headers, null, 2));
-    console.log('Protocol:', req.protocol);
-    console.log('Host:', req.get('host'));
-    console.log('Full URL:', `${req.protocol}://${req.get('host')}${req.url}`);
-
-    const html = `
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Тест iframe Smotrim.ru</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            padding: 20px;
-            max-width: 1200px;
-            margin: 0 auto;
-        }
-        .test-info {
-            background: #f0f0f0;
-            padding: 15px;
-            margin-bottom: 20px;
-            border-radius: 5px;
-        }
-        iframe {
-            width: 100%;
-            max-width: 800px;
-            height: 450px;
-            border: 1px solid #ccc;
-            display: block;
-            margin: 0 auto;
-        }
-        .error-message {
-            color: red;
-            font-weight: bold;
-            padding: 10px;
-            background: #ffe6e6;
-            border: 1px solid #ffcccc;
-            margin: 10px 0;
-        }
-    </style>
-</head>
-<body>
-    <h1>Тест iframe Smotrim.ru</h1>
-    <div class="test-info">
-        <h3>Информация о тесте:</h3>
-        <p><strong>URL:</strong> ${req.protocol}://${req.get('host')}</p>
-        <p><strong>User-Agent:</strong> ${req.headers['user-agent']}</p>
-        <p><strong>Referrer:</strong> ${req.headers.referrer || 'Нет'}</p>
-        <p><strong>Origin:</strong> ${req.headers.origin || 'Нет'}</p>
-    </div>
-
-    <div class="error-message">
-        ⚠️ Если iframe ниже не работает, это означает, что Smotrim.ru блокирует embedding с этого домена.
-        Попробуйте открыть iframe напрямую: <a href="https://player.smotrim.ru/iframe/live/uid/0ef99435-a317-425d-8413-baad29f19bd3/start_zoom/true/showZoomBtn/false/isPlay/false/" target="_blank">Ссылка</a>
-    </div>
-
-    <h3>Альтернативный тест без sandbox:</h3>
-    <iframe
-        src="https://player.smotrim.ru/iframe/live/uid/0ef99435-a317-425d-8413-baad29f19bd3/"
-        allowfullscreen
-        frameborder="0"
-        width="640"
-        height="360"
-        style="border: 1px solid #ccc; display: block; margin: 0 auto;"
-    ></iframe>
-
-    <h3>Тест с минимальными параметрами:</h3>
-    <iframe
-        src="https://player.smotrim.ru/iframe/live/uid/0ef99435-a317-425d-8413-baad29f19bd3"
-        width="640"
-        height="360"
-        style="border: 1px solid #ccc; display: block; margin: 0 auto;"
-    ></iframe>
-
-    <h2>Россия 1. Назрань</h2>
-    <iframe
-        src="https://player.smotrim.ru/iframe/live/uid/0ef99435-a317-425d-8413-baad29f19bd3/start_zoom/true/showZoomBtn/false/isPlay/false/"
-        allowfullscreen
-        frameborder="0"
-        allow="autoplay; encrypted-media; fullscreen"
-        sandbox="allow-same-origin allow-scripts allow-presentation allow-forms"
-    ></iframe>
-
-    <h2>Россия 24. Назрань</h2>
-    <iframe
-        src="https://player.smotrim.ru/iframe/live/uid/fbe71f00-0d62-42a9-9b30-257276b8f887/start_zoom/true/showZoomBtn/false/isPlay/false/"
-        allowfullscreen
-        frameborder="0"
-        allow="autoplay; encrypted-media; fullscreen"
-        sandbox="allow-same-origin allow-scripts allow-presentation allow-forms"
-    ></iframe>
-</body>
-</html>`;
-    res.send(html);
-});
-
 app.use('/api', router);
-
-const safePath = path.normalize(path.join(__dirname, '../uploads'));
-
-app.use('../uploads', (req, res, next) => {
-    let filePath = path.join(__dirname, req.path);
-    if (filePath.startsWith(safePath)) {
-        return next();
-    }
-    return res.status(400).send('Invalid path');
-});
 
 app.use((req, res, next) => {
     if (res.headersSent) {
@@ -676,10 +484,6 @@ app.use(express.static(distDir));
 
 app.use((err, req, res, next) => {
     if (err.code === 'EBADCSRFTOKEN') {
-        if (isBot(req) || req.path.includes('/rss') || req.path.startsWith('/uploads/')) {
-            return next();
-        }
-
         return res.status(403).json({ error: 'Недействительный CSRF токен' });
     }
     next(err);
@@ -697,41 +501,6 @@ app.use((err, req, res, next) => {
     const moscowTime = new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });
     logger.error(`[${moscowTime}] Ошибка: ${err.message}`);
     res.status(500).json({ error: 'Внутренняя ошибка сервера' });
-});
-
-// Тестовый маршрут для проверки работы сервера напрямую
-app.get('/server-test', (req, res) => {
-    res.json({
-        message: 'Node.js сервер работает!',
-        port: PORT,
-        environment: process.env.NODE_ENV,
-        timestamp: new Date().toISOString(),
-        headers: req.headers,
-        url: req.url,
-        originalUrl: req.originalUrl,
-        query: req.query,
-        routes: [
-            '/test-iframe',
-            '/test',
-            '/api/server-time',
-            '/api/*'
-        ]
-    });
-});
-
-// Тестовый маршрут для проверки botHandler
-app.get('/test-bot-handler', (req, res) => {
-    res.json({
-        message: 'Bot handler test',
-        url: req.url,
-        originalUrl: req.originalUrl,
-        query: req.query,
-        headers: {
-            'user-agent': req.headers['user-agent'],
-            'x-seo-preview': req.headers['x-seo-preview'] || req.headers['X-SEO-Preview']
-        },
-        path: req.path
-    });
 });
 
 app.get('*', (req, res) => {
@@ -757,7 +526,9 @@ const startServer = async (retryCount = 0) => {
 
         // Синхронизируем модели
         await ensureElectionsSchema(sequelize);
-        await sequelize.sync();
+        if (process.env.NODE_ENV !== 'production') {
+            await sequelize.sync();
+        }
         await ensureNewsCategorySchema(sequelize);
         const moscowTime = new Date().toLocaleString('ru-RU', {
             timeZone: 'Europe/Moscow',

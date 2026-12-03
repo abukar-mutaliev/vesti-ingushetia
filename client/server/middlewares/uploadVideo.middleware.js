@@ -42,7 +42,9 @@ const videoFileFilter = (req, file, cb) => {
     }
 };
 
-const uploadVideo = multer({
+const { verifyUploadedFile } = require('../utils/fileSignature');
+
+const uploadVideoMiddleware = multer({
     storage: videoStorage,
     limits: { fileSize: maxVideoSize },
     fileFilter: videoFileFilter,
@@ -57,6 +59,20 @@ const handleMulterErrors = (err, req, res, next) => {
         return res.status(400).json({ error: err.message });
     }
     next();
+};
+
+const uploadVideo = (req, res, next) => {
+    uploadVideoMiddleware(req, res, (err) => {
+        if (err) {
+            return handleMulterErrors(err, req, res, next);
+        }
+        if (req.file && !verifyUploadedFile(req.file, 'video')) {
+            return res.status(400).json({
+                error: 'Содержимое файла не является поддерживаемым видео',
+            });
+        }
+        return next();
+    });
 };
 
 module.exports = {

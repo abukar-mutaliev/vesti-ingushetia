@@ -140,22 +140,9 @@ function isYandexBotIP(ip) {
  * @returns {string}
  */
 function getClientIP(req) {
-    // Проверяем заголовки прокси
-    const forwarded = req.headers['x-forwarded-for'];
-    if (forwarded) {
-        // X-Forwarded-For может содержать несколько IP через запятую
-        const ips = forwarded.split(',').map(ip => ip.trim());
-        // Берем первый IP (оригинальный клиент)
-        return ips[0];
-    }
-
-    const realIP = req.headers['x-real-ip'];
-    if (realIP) {
-        return realIP;
-    }
-
-    // Fallback на стандартный IP
-    return req.ip || req.connection?.remoteAddress || req.socket?.remoteAddress || '';
+    // req.ip учитывает trust proxy и не берёт произвольный X-Forwarded-For от клиента.
+    const raw = req.ip || req.socket?.remoteAddress || '';
+    return raw.startsWith('::ffff:') ? raw.slice(7) : raw;
 }
 
 module.exports = {
