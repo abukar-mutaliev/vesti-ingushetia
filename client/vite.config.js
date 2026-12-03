@@ -3,18 +3,28 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import fs from 'fs';
 
-export default defineConfig({
+const devCertificate = {
+    key: path.resolve(__dirname, './server/cf/private-key.pem'),
+    cert: path.resolve(__dirname, './server/cf/certificate.pem'),
+    ca: path.resolve(__dirname, './server/cf/csr.pem'),
+};
+
+const readDevHttps = () => {
+    if (Object.values(devCertificate).some((filePath) => !fs.existsSync(filePath))) {
+        return undefined;
+    }
+
+    return {
+        key: fs.readFileSync(devCertificate.key),
+        cert: fs.readFileSync(devCertificate.cert),
+        ca: fs.readFileSync(devCertificate.ca),
+    };
+};
+
+export default defineConfig(({ command }) => ({
     plugins: [react()],
     server: {
-        https: {
-            key: fs.readFileSync(
-                path.resolve(__dirname, './server/cf/private-key.pem'),
-            ),
-            cert: fs.readFileSync(
-                path.resolve(__dirname, './server/cf/certificate.pem'),
-            ),
-            ca: fs.readFileSync(path.resolve(__dirname, './server/cf/csr.pem')),
-        },
+        https: command === 'serve' ? readDevHttps() : undefined,
         host: 'localhost',
         port: 5173,
         headers: {
@@ -44,4 +54,4 @@ export default defineConfig({
             },
         },
     },
-});
+}));
