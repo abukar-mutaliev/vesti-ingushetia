@@ -1,9 +1,7 @@
+const { unlinkUploadRelative } = require('../utils/safePath');
 const { Radio } = require('../models');
 const { posix } = require('path');
-const path = require('path');
 const baseUrl = process.env.BASE_URL;
-const fs = require('fs').promises;
-const { Op } = require('sequelize');
 
 exports.createRadio = async (req, res) => {
     try {
@@ -70,17 +68,7 @@ exports.updateRadio = async (req, res) => {
         }
 
         if (req.file) {
-            if (radio.url) {
-                const oldAudioPath = path.join(__dirname, '..', radio.url);
-                try {
-                    await fs.promises.unlink(oldAudioPath);
-                } catch (err) {
-                    console.error(
-                        'Ошибка при удалении старого аудиофайла:',
-                        err,
-                    );
-                }
-            }
+            unlinkUploadRelative(radio.url);
 
             const audioUrl = posix.join('uploads', 'audio', req.file.filename);
             radio.url = audioUrl;
@@ -109,14 +97,7 @@ exports.deleteRadio = async (req, res) => {
             return res.status(404).json({ error: 'Аудиозапись не найдена' });
         }
 
-        if (radio.url) {
-            const audioPath = path.join(__dirname, '..', radio.url);
-            try {
-                await fs.unlink(audioPath);
-            } catch (err) {
-                console.error('Ошибка при удалении аудиофайла:', err);
-            }
-        }
+        unlinkUploadRelative(radio.url);
 
         await radio.destroy();
         res.status(200).json({ message: 'Аудиозапись успешно удалена' });

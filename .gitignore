@@ -25,6 +25,8 @@ temp/
 .env
 .env.local
 .env.*.local
+*.pem
+client/server/cf/
 
 .vscode/
 .idea/

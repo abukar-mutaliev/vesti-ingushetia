@@ -93,6 +93,7 @@ router.post(
     '/login',
     authRateLimit,
     bruteForceProtection,
+    csrfProtection,
     loginUserValidator,
     validate,
     userController.loginUser
@@ -107,7 +108,7 @@ router.post(
     userController.refreshToken,
 );
 
-router.post('/logout', userController.logOutUser);
+router.post('/logout', csrfProtection, userController.logOutUser);
 
 router.get('/csrf-token', csrfProtection, (req, res) => {
     res.json({ csrfToken: req.csrfToken() });

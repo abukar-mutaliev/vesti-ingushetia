@@ -1,5 +1,4 @@
 import axios from 'axios';
-import Cookies from 'js-cookie';
 import { refreshToken } from '@entities/user/auth/model/authSlice';
 import { setError } from '../store/errorSlice';
 import { API_BASE_URL } from '@shared/config/apiBase';
@@ -40,14 +39,6 @@ const getCsrfToken = async () => {
             withCredentials: true,
         });
         csrfToken = response.data.csrfToken;
-
-        if (csrfToken) {
-            Cookies.set('csrf-token', csrfToken, {
-                expires: 7,
-                secure: true,
-                sameSite: 'Strict',
-            });
-        }
 
         failedQueue.forEach(({ resolve }) => resolve(csrfToken));
         failedQueue = [];

@@ -8,6 +8,7 @@ import { FaClock, FaTrash, FaEye, FaPlay } from 'react-icons/fa6';
 import { FaEdit, FaCalendarAlt } from 'react-icons/fa';
 import styles from './DraftsManager.module.scss';
 import {formatMoscowTime} from "@shared/lib/TimeUtils/timeUtils.js";
+import DOMPurify from 'dompurify';
 
 export const DraftsManager = ({ onEditDraft }) => {
     const dispatch = useDispatch();
@@ -422,7 +423,7 @@ export const DraftsManager = ({ onEditDraft }) => {
                         <h3>Предварительный просмотр</h3>
                         <h4>{selectedDraft.newsTitle || 'Без заголовка'}</h4>
                         <div dangerouslySetInnerHTML={{ 
-                            __html: selectedDraft.newsContent || 'Содержание отсутствует'
+                            __html: DOMPurify.sanitize(selectedDraft.newsContent || 'Содержание отсутствует')
                         }} />
                         <button onClick={() => setSelectedDraft(null)}>Закрыть</button>
                     </div>

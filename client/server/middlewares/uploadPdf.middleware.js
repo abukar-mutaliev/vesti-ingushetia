@@ -43,6 +43,8 @@ const pdfFileFilter = (req, file, cb) => {
     }
 };
 
+const { verifyUploadedFile } = require('../utils/fileSignature');
+
 const uploadPdfMiddleware = multer({
     storage: pdfStorage,
     limits: { fileSize: maxPdfSize },
@@ -60,7 +62,21 @@ const handleMulterErrors = (err, req, res, next) => {
     next();
 };
 
+const uploadPdf = (req, res, next) => {
+    uploadPdfMiddleware(req, res, (err) => {
+        if (err) {
+            return handleMulterErrors(err, req, res, next);
+        }
+        if (req.file && !verifyUploadedFile(req.file, 'pdf')) {
+            return res.status(400).json({
+                error: 'Содержимое файла не является PDF',
+            });
+        }
+        return next();
+    });
+};
+
 module.exports = {
-    uploadPdf: uploadPdfMiddleware,
+    uploadPdf,
     handleMulterErrors,
 };

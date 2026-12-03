@@ -8,6 +8,7 @@ const {
     Media,
     sequelize,
 } = require('../models');
+const { sanitizeNewsHtml } = require('../utils/sanitizeNewsHtml');
 const fs = require('fs');
 const baseUrl = process.env.BASE_URL;
 const newsScheduler = require('../schedulers/newsScheduler');
@@ -299,7 +300,7 @@ exports.getNewsById = async (req, res) => {
                         .replace(/%IMAGE_TYPE%/g, 'image/jpeg')
                         .replace(/%PUBLISH_DATE%/g, publishDate ? new Date(publishDate).toISOString() : new Date().toISOString())
                         .replace(/%AUTHOR%/g, escapeHtml(author))
-                        .replace(/%CONTENT%/g, modifiedNews.content || '') // HTML контент вставляем как есть
+                        .replace(/%CONTENT%/g, sanitizeNewsHtml(modifiedNews.content))
                         .replace(/\${baseUrl}/g, baseUrl)
                         .replace(/%BASE_URL%/g, escapeHtml(baseUrl));
 

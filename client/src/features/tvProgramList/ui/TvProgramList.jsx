@@ -7,6 +7,7 @@ import {
 } from '@entities/tvProgram/model/tvProgramSelectors';
 import styles from './TvProgramList.module.scss';
 import { Loader } from '@shared/ui/Loader/index.js';
+import DOMPurify from 'dompurify';
 
 export const TvProgramList = () => {
     const dispatch = useDispatch();
@@ -19,7 +20,7 @@ export const TvProgramList = () => {
     }, [dispatch]);
 
     const formatProgramText = (text) => {
-        return text.replace(/\n/g, '<br>');
+        return DOMPurify.sanitize(String(text).replace(/\n/g, '<br>'));
     };
 
     const toggleShowAllPrograms = () => {

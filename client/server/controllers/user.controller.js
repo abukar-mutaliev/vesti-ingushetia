@@ -8,6 +8,21 @@ require('dotenv').config();
 const fs = require('fs');
 const JWT_SECRET = process.env.SECRET_KEY;
 const BASE_URL = process.env.BASE_URL;
+
+if (!JWT_SECRET) {
+    throw new Error('SECRET_KEY is required');
+}
+
+const DUMMY_PASSWORD_HASH =
+    '$2b$10$DGExCGwFsYjdLEIH.It7X.Pi0Hf7cqaeD.phRlNBXJBpOKY9tnYKW';
+
+const authCookieOptions = (maxAge) => ({
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict',
+    path: '/',
+    maxAge,
+});
 const logger = require('../logger');
 const { validationResult } = require('express-validator');
 
@@ -74,7 +89,7 @@ exports.getAllUsers = async (req, res) => {
     } catch (err) {
         logger.error('Ошибка получения пользователей:', err);
         res.status(500).json({
-            error: `Ошибка получения пользователей: ${err.message}`,
+            error: 'Ошибка получения пользователей',
         });
     }
 };
@@ -116,7 +131,7 @@ exports.registerUser = async (req, res) => {
     } catch (err) {
         logger.error('Ошибка регистрации пользователя:', err);
         res.status(500).json({
-            error: `Ошибка создания пользователя: ${err.message}`,
+            error: 'Ошибка создания пользователя',
         });
     }
 };
@@ -172,7 +187,7 @@ exports.registerAdmin = async (req, res) => {
     } catch (err) {
         logger.error('Ошибка регистрации админа:', err);
         res.status(500).json({
-            error: `Ошибка регистрации админа: ${err.message}`,
+            error: 'Ошибка регистрации админа',
         });
     }
 };
@@ -188,23 +203,17 @@ exports.loginUser = async (req, res) => {
 
     try {
         const user = await User.findOne({ where: { email } });
+        const match = await bcrypt.compare(
+            password,
+            user ? user.password : DUMMY_PASSWORD_HASH,
+        );
 
-        if (!user) {
-            logger.warn(`Попытка входа с несуществующим email: ${email}`, {
+        if (!user || !match) {
+            logger.warn('Неудачная попытка входа', {
                 ip: req.ip,
                 timestamp: new Date().toISOString()
             });
-            return res.status(401).json({ errors: [{ msg: 'Неверный email' }] });
-        }
-
-        const match = await bcrypt.compare(password, user.password);
-        if (!match) {
-            logger.warn(`Неудачная попытка входа для пользователя ${user.id}`, {
-                email: email,
-                ip: req.ip,
-                timestamp: new Date().toISOString()
-            });
-            return res.status(401).json({ errors: [{ msg: 'Неверный пароль' }] });
+            return res.status(401).json({ errors: [{ msg: 'Неверный email или пароль' }] });
         }
 
         const accessToken = jwt.sign(
@@ -221,25 +230,12 @@ exports.loginUser = async (req, res) => {
             expiresIn: '7d',
         });
 
-        res.cookie('auth_token', accessToken, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
-            maxAge: 30 * 60 * 1000,
-        });
-
-        res.cookie('refresh_token', refreshToken, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
-            maxAge: 7 * 24 * 60 * 60 * 1000,
-        });
-
-        res.cookie('csrf-token', req.csrfToken(), {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
-        });
+        res.cookie('auth_token', accessToken, authCookieOptions(30 * 60 * 1000));
+        res.cookie(
+            'refresh_token',
+            refreshToken,
+            authCookieOptions(7 * 24 * 60 * 60 * 1000),
+        );
 
         const userResponse = {
             id: user.id,
@@ -259,7 +255,7 @@ exports.loginUser = async (req, res) => {
         });
     } catch (err) {
         logger.error('Ошибка входа:', err.message);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: 'Ошибка входа' });
     }
 };
 
@@ -293,19 +289,12 @@ exports.refreshToken = async (req, res) => {
             expiresIn: '7d',
         });
 
-        res.cookie('auth_token', newAccessToken, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'lax',
-            maxAge: 30 * 60 * 1000,
-        });
-
-        res.cookie('refresh_token', newRefreshToken, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'lax',
-            maxAge: 7 * 24 * 60 * 60 * 1000,
-        });
+        res.cookie('auth_token', newAccessToken, authCookieOptions(30 * 60 * 1000));
+        res.cookie(
+            'refresh_token',
+            newRefreshToken,
+            authCookieOptions(7 * 24 * 60 * 60 * 1000),
+        );
 
         const userResponse = {
             id: dbUser.id,
@@ -316,12 +305,11 @@ exports.refreshToken = async (req, res) => {
 
         res.json({
             message: 'Токен обновлен',
-            accessToken: newAccessToken,
             user: userResponse,
         });
     } catch (err) {
         logger.error('Ошибка обновления токена:', err);
-        return res.status(500).json({ error: `Ошибка обновления токена: ${err.message}` });
+        return res.status(500).json({ error: 'Ошибка обновления токена' });
     }
 };
 
@@ -371,7 +359,7 @@ exports.updateUser = async (req, res) => {
     } catch (err) {
         logger.error('Ошибка обновления пользователя:', err);
         res.status(500).json({
-            error: `Ошибка обновления пользователя: ${err.message}`,
+            error: 'Ошибка обновления пользователя',
         });
     }
 };
@@ -425,7 +413,7 @@ exports.updateUserRole = async (req, res) => {
     } catch (err) {
         logger.error('Ошибка обновления роли:', err);
         res.status(500).json({
-            error: `Ошибка обновления роли пользователя: ${err.message}`,
+            error: 'Ошибка обновления роли пользователя',
         });
     }
 };
@@ -481,7 +469,7 @@ exports.updateAvatar = async (req, res) => {
     } catch (err) {
         logger.error('Ошибка обновления аватара:', err);
         res.status(500).json({
-            error: `Ошибка обновления аватара: ${err.message}`,
+            error: 'Ошибка обновления аватара',
         });
     }
 };
@@ -549,7 +537,7 @@ exports.getUserReplies = async (req, res) => {
     } catch (err) {
         logger.error('Ошибка получения ответов:', err);
         res.status(500).json({
-            error: `Ошибка получения ответов: ${err.message}`,
+            error: 'Ошибка получения ответов',
         });
     }
 };
@@ -585,7 +573,7 @@ exports.changePassword = async (req, res) => {
     } catch (err) {
         logger.error('Ошибка смены пароля:', err);
         res.status(500).json({
-            error: `Ошибка смены пароля: ${err.message}`,
+            error: 'Ошибка смены пароля',
         });
     }
 };
@@ -597,17 +585,14 @@ exports.logOutUser = (req, res) => {
         });
     }
 
-    res.clearCookie('auth_token', {
+    const clearOptions = {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-    });
-
-    res.clearCookie('refresh_token', {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-    });
+        path: '/',
+    };
+    res.clearCookie('auth_token', { ...clearOptions, sameSite: 'strict' });
+    res.clearCookie('refresh_token', { ...clearOptions, sameSite: 'strict' });
+    res.clearCookie('refresh_token', { ...clearOptions, sameSite: 'lax' });
 
     res.status(200).json({ message: 'Вы вышли из системы' });
 };

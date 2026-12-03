@@ -1,7 +1,6 @@
+const { unlinkUploadRelative } = require('../utils/safePath');
 const { ElectionPdf, ElectionBanner } = require('../models');
 const { posix } = require('path');
-const path = require('path');
-const fs = require('fs').promises;
 const baseUrl = process.env.BASE_URL;
 const {
     MAX_ELECTION_PDFS,
@@ -46,14 +45,7 @@ const findPdfById = async (id) => {
 };
 
 const removeFileFromDisk = async (relativeUrl) => {
-    if (!relativeUrl) return;
-
-    const filePath = path.join(__dirname, '..', relativeUrl);
-    try {
-        await fs.unlink(filePath);
-    } catch (err) {
-        console.error('Ошибка при удалении PDF-файла:', err);
-    }
+    unlinkUploadRelative(relativeUrl);
 };
 
 exports.getElectionPdfs = async (req, res) => {

@@ -44,6 +44,8 @@ const audioFileFilter = (req, file, cb) => {
     }
 };
 
+const { verifyUploadedFile } = require('../utils/fileSignature');
+
 const uploadAudioMiddleware = multer({
     storage: audioStorage,
     limits: { fileSize: maxAudioSize },
@@ -61,7 +63,21 @@ const handleMulterErrors = (err, req, res, next) => {
     next();
 };
 
+const uploadAudio = (req, res, next) => {
+    uploadAudioMiddleware(req, res, (err) => {
+        if (err) {
+            return handleMulterErrors(err, req, res, next);
+        }
+        if (req.file && !verifyUploadedFile(req.file, 'audio')) {
+            return res.status(400).json({
+                error: 'Содержимое файла не является поддерживаемым аудио',
+            });
+        }
+        return next();
+    });
+};
+
 module.exports = {
-    uploadAudio: uploadAudioMiddleware,
+    uploadAudio,
     handleMulterErrors,
 };

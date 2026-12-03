@@ -1,3 +1,4 @@
+const { sanitizeNewsHtml } = require('../utils/sanitizeNewsHtml');
 const path = require('path');
 const fs = require('fs');
 const logger = require('../logger');
@@ -129,40 +130,8 @@ const botHandler = async (req, res, next) => {
     // Проверяем по IP-адресу (новые роботы Яндекса)
     const isYandexIP = isYandexBotIP(clientIP);
 
-    // Проверяем специальный заголовок для тестирования (X-SEO-Preview) или query-параметр
-    // Express приводит заголовки к lowercase, но проверяем оба варианта
-    const seoPreviewHeader = req.headers['x-seo-preview'] || req.headers['X-SEO-Preview'];
-    
-    // Парсим query-параметры из URL (используем originalUrl для надежности)
-    const urlToCheck = req.originalUrl || req.url;
-    let querySeo = req.query?.seo;
-    
-    // Если req.query не содержит seo, парсим вручную из URL
-    if (!querySeo && urlToCheck.includes('?')) {
-        try {
-            const queryString = urlToCheck.split('?')[1];
-            const urlParams = new URLSearchParams(queryString);
-            querySeo = urlParams.get('seo');
-        } catch (e) {
-            // Игнорируем ошибки парсинга
-        }
-    }
-    
-    // Также проверяем напрямую в URL (на случай если парсинг не сработал)
-    const hasSeoInUrl = urlToCheck.includes('seo=true') || urlToCheck.includes('seo=1');
-    
-    const isTestMode = seoPreviewHeader === 'true' || 
-                       querySeo === 'true' || 
-                       querySeo === true ||
-                       querySeo === '1' ||
-                       hasSeoInUrl;
-
-    // Логируем детали проверки
-    logger.info(`🔍 Проверка бота для /news/${newsId}: isBotByUA=${isBotByUA}, isYandexIP=${isYandexIP}, isTestMode=${isTestMode}`);
-    
-    // Если это не бот и не тестовый режим, пропускаем дальше
-    if (!isBotByUA && !isYandexIP && !isTestMode) {
-        logger.info(`⏭️ Пропускаем запрос /news/${newsId} - не бот и не тестовый режим`);
+    if (!isBotByUA && !isYandexIP) {
+        logger.info(`⏭️ Пропускаем запрос /news/${newsId} - не бот`);
         return next();
     }
 
@@ -260,7 +229,7 @@ const botHandler = async (req, res, next) => {
             .replace(/%IMAGE_TYPE%/g, imageType)
             .replace(/%PUBLISH_DATE%/g, publishDate ? new Date(publishDate).toISOString() : new Date().toISOString())
             .replace(/%AUTHOR%/g, escapeHtml(author))
-            .replace(/%CONTENT%/g, newsContent || '<p>Контент недоступен</p>') // HTML контент вставляем как есть
+            .replace(/%CONTENT%/g, sanitizeNewsHtml(newsContent) || '<p>Контент недоступен</p>')
             .replace(/%BASE_URL%/g, escapeHtml(baseUrl))
             .replace(/%PUBLISHER_MARKUP%/g, `
                 <div itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
