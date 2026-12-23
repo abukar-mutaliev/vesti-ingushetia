@@ -7,6 +7,7 @@ const ALLOWED_HOST_SUFFIXES = [
     'userapi.com',
     'vkuser.net',
     'mycdn.me',
+    'okcdn.ru',
 ];
 
 const isAllowedRemoteImageUrl = (rawUrl) => {

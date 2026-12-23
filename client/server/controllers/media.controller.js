@@ -7,16 +7,6 @@ const uploadDir =
 
 const RUTUBE_VIDEO_ID_REGEX = /^[A-Za-z0-9_-]+$/;
 const VK_VIDEO_PART_REGEX = /^-?\d+$/;
-const VIDEO_PLACEHOLDER_SVG = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" role="img" aria-label="Видео недоступно">
-    <rect width="1200" height="675" fill="#101828" />
-    <rect x="465" y="247" width="270" height="180" rx="24" fill="#ffffff" fill-opacity="0.12" />
-    <polygon points="560,292 560,382 650,337" fill="#ffffff" />
-    <text x="600" y="470" text-anchor="middle" fill="#ffffff" font-family="Arial, sans-serif" font-size="34">
-        Превью видео недоступно
-    </text>
-</svg>
-`.trim();
 
 const getFetchHeaders = (accept) => ({
     Accept: accept,
@@ -24,11 +14,11 @@ const getFetchHeaders = (accept) => ({
 });
 
 const sendVideoPlaceholder = (res) => {
-    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    return res.status(404).send(VIDEO_PLACEHOLDER_SVG);
+    return res.status(404).send('Video thumbnail unavailable');
 };
 
 const getRutubeVideoMetadata = async (videoId) => {
